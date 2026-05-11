@@ -110,6 +110,30 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans)}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
 @keyframes fadeIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 @keyframes nodeRun{0%{box-shadow:0 0 0 0 rgba(245,158,11,.6)}100%{box-shadow:0 0 0 10px rgba(245,158,11,0)}}
+
+/* MODAL */
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:300;display:flex;align-items:center;justify-content:center;animation:fadeIn .15s}
+.modal{background:var(--surface);border:1px solid var(--border2);border-radius:10px;min-width:420px;max-width:600px;max-height:80vh;display:flex;flex-direction:column}
+.modal-header{padding:14px 18px;border-bottom:1px solid var(--border);font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px}
+.modal-body{padding:6px 0;overflow-y:auto;flex:1;min-height:80px}
+.modal-row{padding:10px 18px;display:flex;align-items:center;gap:10px;cursor:pointer;border-bottom:1px solid var(--border);transition:background .12s}
+.modal-row:last-child{border-bottom:none}
+.modal-row:hover{background:var(--surface2)}
+.modal-row-name{flex:1;font-weight:600;font-size:13px}
+.modal-row-time{font-size:10px;color:var(--text3);font-family:var(--mono)}
+.modal-row-del{width:24px;height:24px;border-radius:5px;border:none;background:transparent;color:var(--text3);cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}
+.modal-row-del:hover{background:var(--red);color:#fff}
+.modal-footer{padding:10px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}
+.modal-empty{padding:36px;text-align:center;color:var(--text3);font-size:13px}
+.modal-input{width:100%;background:var(--surface2);border:1px solid var(--border2);border-radius:6px;padding:8px 10px;color:var(--text);font-family:var(--sans);font-size:13px;outline:none}
+.modal-input:focus{border-color:var(--accent)}
+.modal-error{color:var(--red);font-size:11px;margin-top:6px}
+
+/* NOTICE */
+.notice{position:fixed;top:62px;left:50%;transform:translateX(-50%);background:var(--surface2);padding:7px 16px;border-radius:20px;font-size:12px;font-weight:600;z-index:400;border:1px solid;animation:fadeIn .2s}
+
+/* WORKFLOW BADGE */
+.wf-badge{padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;font-family:var(--mono);background:rgba(34,197,94,.12);color:var(--green);border:1px solid var(--green);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 </head>
 <body><div id="root"></div>
@@ -144,10 +168,19 @@ const DEFAULT_DATA = {
   repeat:    {times:'3'},
 };
 
-// ── STORAGE ──────────────────────────────────────────────────────────────────
-const SK = 'autoflow_v3';
-const load = () => { try { return JSON.parse(localStorage.getItem(SK))||null; } catch { return null; }};
-const save = (n,e) => localStorage.setItem(SK, JSON.stringify({nodes:n,edges:e}));
+// ── API ──────────────────────────────────────────────────────────────────────
+const API = '/api';
+const apiHeaders = {'Content-Type':'application/json','Accept':'application/json'};
+const apiList   = ()        => fetch(`${API}/workflows`,        {headers:apiHeaders}).then(r=>r.json());
+const apiGet    = (id)      => fetch(`${API}/workflows/${id}`,  {headers:apiHeaders}).then(r=>r.json());
+const apiCreate = (payload) => fetch(`${API}/workflows`,        {method:'POST',  headers:apiHeaders,body:JSON.stringify(payload)}).then(async r=>{const j=await r.json();return r.ok?j:Promise.reject(j)});
+const apiUpdate = (id,p)    => fetch(`${API}/workflows/${id}`,  {method:'PUT',   headers:apiHeaders,body:JSON.stringify(p)}).then(async r=>{const j=await r.json();return r.ok?j:Promise.reject(j)});
+const apiDelete = (id)      => fetch(`${API}/workflows/${id}`,  {method:'DELETE',headers:apiHeaders});
+
+// ── DRAFT (unsaved canvas state in localStorage) ─────────────────────────────
+const SK = 'autoflow_draft_v1';
+const loadDraft = () => { try { return JSON.parse(localStorage.getItem(SK))||null; } catch { return null; }};
+const saveDraft = (n,e,cw) => localStorage.setItem(SK, JSON.stringify({nodes:n,edges:e,currentWorkflow:cw}));
 
 // ── NODE BODY ─────────────────────────────────────────────────────────────────
 function NodeBody({node, onChange}){
@@ -293,9 +326,9 @@ function EdgeLayer({edges,nodes,tempEdge,canvasEl}){
 
 // ── APP ────────────────────────────────────────────────────────────────────────
 function App(){
-  const saved = load();
-  const [nodes,setNodes]   = useState(saved?.nodes||[]);
-  const [edges,setEdges]   = useState(saved?.edges||[]);
+  const draft = loadDraft();
+  const [nodes,setNodes]   = useState(draft?.nodes||[]);
+  const [edges,setEdges]   = useState(draft?.edges||[]);
   const [selected,setSel]  = useState(null);
   const [output,setOutput] = useState([]);
   const [running,setRunning] = useState(false);
@@ -304,9 +337,14 @@ function App(){
   const [tempEdge,setTemp]   = useState(null);
   const [nodeStates,setNS]   = useState({});
   const [dragOver,setDO]     = useState(false);
+  const [currentWorkflow,setCW] = useState(draft?.currentWorkflow||null);
+  const [workflowList,setWL] = useState([]);
+  const [showLoad,setShowLoad] = useState(false);
+  const [saveDialog,setSaveDialog] = useState(null); // {name, error} or null
+  const [notice,setNotice] = useState(null);         // {msg, color}
   const canvasRef = useRef(null);
 
-  useEffect(()=>save(nodes,edges),[nodes,edges]);
+  useEffect(()=>saveDraft(nodes,edges,currentWorkflow),[nodes,edges,currentWorkflow]);
 
   const addNode = (type,x,y) => {
     setNodes(p=>[...p,{id:uid(),type,x,y,data:{...DEFAULT_DATA[type]}}]);
@@ -473,18 +511,86 @@ function App(){
     setRunning(false);
   };
 
-  const clearAll = ()=>{if(window.confirm('مسح كل شي؟')){setNodes([]);setEdges([]);setSel(null);setOutput([]);setNS({})}};
+  const clearAll = ()=>{if(window.confirm('مسح كل شي؟')){setNodes([]);setEdges([]);setSel(null);setOutput([]);setNS({});setCW(null)}};
+
+  // ── WORKFLOW HANDLERS ──────────────────────────────────────────────────────
+  const showNotice = (msg, color='var(--green)') => {
+    setNotice({msg,color});
+    setTimeout(()=>setNotice(n=>n&&n.msg===msg?null:n), 2500);
+  };
+
+  const handleNew = () => {
+    if(nodes.length && !window.confirm('إنشاء workflow جديد؟ (المخطط الحالي لم يُحفظ كـ workflow جديد)')) return;
+    setNodes([]); setEdges([]); setCW(null); setSel(null); setOutput([]); setNS({});
+  };
+
+  const handleSave = async () => {
+    if(!currentWorkflow){ setSaveDialog({name:'',error:null}); return; }
+    try {
+      await apiUpdate(currentWorkflow.id, {nodes, edges});
+      showNotice('تم الحفظ ✓');
+    } catch(e){
+      showNotice('فشل الحفظ', 'var(--red)'); console.error(e);
+    }
+  };
+
+  const handleSaveAsConfirm = async (name) => {
+    name = (name||'').trim();
+    if(!name){ setSaveDialog(d=>({...d,error:'الاسم مطلوب'})); return; }
+    try {
+      const wf = await apiCreate({name, nodes, edges});
+      setCW({id:wf.id, name:wf.name});
+      setSaveDialog(null);
+      showNotice('تم الحفظ باسم: '+wf.name);
+    } catch(e){
+      const msg = e?.errors?.name?.[0] || e?.message || 'فشل الحفظ';
+      setSaveDialog(d=>({...d,error:msg}));
+    }
+  };
+
+  const handleOpenLoad = async () => {
+    try {
+      const list = await apiList();
+      setWL(list);
+      setShowLoad(true);
+    } catch(e){ showNotice('فشل جلب القائمة', 'var(--red)'); }
+  };
+
+  const handleLoadOne = async (id) => {
+    try {
+      const wf = await apiGet(id);
+      setNodes(wf.nodes||[]);
+      setEdges(wf.edges||[]);
+      setCW({id:wf.id, name:wf.name});
+      setShowLoad(false); setSel(null); setOutput([]); setNS({});
+      showNotice('تم التحميل: '+wf.name);
+    } catch(e){ showNotice('فشل التحميل','var(--red)'); }
+  };
+
+  const handleDeleteOne = async (id, name) => {
+    if(!window.confirm(`حذف "${name}"؟`)) return;
+    try {
+      await apiDelete(id);
+      setWL(p=>p.filter(w=>w.id!==id));
+      if(currentWorkflow?.id===id) setCW(null);
+      showNotice('تم الحذف');
+    } catch(e){ showNotice('فشل الحذف','var(--red)'); }
+  };
 
   return (
     <div id="root" style={{display:'flex',flexDirection:'column',height:'100vh'}}>
       <div className="topbar">
         <span className="logo">Auto<span>Flow</span></span>
         <span className="logo-ver">v2.0</span>
+        {currentWorkflow && <span className="wf-badge" title={currentWorkflow.name}>📁 {currentWorkflow.name}</span>}
         <span className="badge">{nodes.length} nodes</span>
         <span className="badge">{edges.length} edges</span>
         <div className="topbar-actions">
-          <button className="btn btn-ghost" onClick={()=>setEdges([])}>مسح الروابط</button>
-          <button className="btn btn-danger" onClick={clearAll}>مسح الكل</button>
+          <button className="btn btn-ghost" onClick={handleNew}>➕ جديد</button>
+          <button className="btn btn-ghost" onClick={handleOpenLoad}>📂 تحميل</button>
+          <button className="btn btn-ghost" onClick={handleSave} disabled={!nodes.length} title={currentWorkflow?'تحديث الـ workflow الحالي':'حفظ كـ workflow جديد'}>💾 حفظ</button>
+          <button className="btn btn-ghost" onClick={()=>setSaveDialog({name:currentWorkflow?.name||'',error:null})} disabled={!nodes.length}>💾 حفظ باسم</button>
+          <button className="btn btn-danger" onClick={clearAll}>🗑️ مسح</button>
           <button className="btn btn-run" onClick={run} disabled={running||!nodes.length}>
             {running?'⏳ يعمل...':'▶ تشغيل'}
           </button>
@@ -558,10 +664,63 @@ function App(){
             ❓ Condition له خرجان<br/>
             &nbsp;&nbsp;&nbsp;🟢 صح (أعلى) 🔴 غلط (أسفل)<br/>
             🔁 Repeat يكرر من بعده<br/>
-            💾 حفظ تلقائي
+            💾 احفظ باسم لتخزينه
           </div>
         </div>
       </div>
+
+      {/* LOAD MODAL */}
+      {showLoad && (
+        <div className="modal-backdrop" onClick={()=>setShowLoad(false)}>
+          <div className="modal" onClick={e=>e.stopPropagation()}>
+            <div className="modal-header">📂 تحميل Workflow</div>
+            <div className="modal-body">
+              {!workflowList.length ? (
+                <div className="modal-empty">لا يوجد workflows محفوظة بعد</div>
+              ) : workflowList.map(w => (
+                <div key={w.id} className="modal-row" onClick={()=>handleLoadOne(w.id)}>
+                  <span className="modal-row-name">📁 {w.name}</span>
+                  <span className="modal-row-time">{new Date(w.updated_at).toLocaleString('en-GB',{hour12:false})}</span>
+                  <button className="modal-row-del" onClick={e=>{e.stopPropagation();handleDeleteOne(w.id,w.name)}} title="حذف">×</button>
+                </div>
+              ))}
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-ghost" onClick={()=>setShowLoad(false)}>إلغاء</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SAVE-AS DIALOG */}
+      {saveDialog && (
+        <div className="modal-backdrop" onClick={()=>setSaveDialog(null)}>
+          <div className="modal" onClick={e=>e.stopPropagation()} style={{minWidth:380}}>
+            <div className="modal-header">💾 حفظ باسم</div>
+            <div className="modal-body" style={{padding:'14px 18px'}}>
+              <label style={{display:'block',fontSize:11,color:'var(--text3)',marginBottom:6,textTransform:'uppercase',letterSpacing:'.8px'}}>اسم الـ workflow</label>
+              <input
+                autoFocus
+                className="modal-input"
+                value={saveDialog.name}
+                placeholder="مثال: تنبيه يومي"
+                onChange={e=>setSaveDialog(d=>({...d,name:e.target.value,error:null}))}
+                onKeyDown={e=>{if(e.key==='Enter')handleSaveAsConfirm(saveDialog.name); if(e.key==='Escape')setSaveDialog(null)}}
+              />
+              {saveDialog.error && <div className="modal-error">{saveDialog.error}</div>}
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-ghost" onClick={()=>setSaveDialog(null)}>إلغاء</button>
+              <button className="btn btn-run" onClick={()=>handleSaveAsConfirm(saveDialog.name)}>حفظ</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* NOTICE */}
+      {notice && (
+        <div className="notice" style={{color:notice.color, borderColor:notice.color}}>{notice.msg}</div>
+      )}
     </div>
   );
 }
