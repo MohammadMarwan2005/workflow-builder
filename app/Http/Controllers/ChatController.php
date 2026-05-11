@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Workflow;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 
@@ -115,7 +116,11 @@ TXT;
             'system_instruction' => ['parts' => [['text' => self::SYSTEM_PROMPT]]],
         ];
 
-        $res = Http::timeout(30)->post($url, $body);
+        try {
+            $res = Http::timeout(30)->post($url, $body);
+        } catch (ConnectionException $e) {
+            return ['error' => 'تعذر الاتصال بـ Gemini. تحقق من الإنترنت ثم حاول مجددًا.'];
+        }
 
         if ($res->failed()) {
             $err = $res->json('error.message') ?? $res->body();
