@@ -347,9 +347,10 @@ function App() {
   };
 
   // ── PDF ────────────────────────────────────────────────────────────────────
-  const downloadPdf = async () => {
+  const downloadPdf = async (inputsOverride) => {
+    const inp = inputsOverride ?? inputs;
     flash('جاري توليد التقرير...');
-    const res = await fetch(`${API}/pdf`, {method:'POST', headers:apiH, body:JSON.stringify({inputs})});
+    const res = await fetch(`${API}/pdf`, {method:'POST', headers:apiH, body:JSON.stringify({inputs: inp})});
     if (!res.ok) { flash('فشل في توليد PDF', 'error'); return; }
     const blob = await res.blob();
     const url  = URL.createObjectURL(blob);
@@ -386,19 +387,22 @@ function App() {
       // Apply actions returned by the bot
       const summaries = [];
       if (Array.isArray(data.actions)) {
+        let liveInputs = inputs;
         for (const act of data.actions) {
           if (act.type === 'update_inputs' && act.patch) {
-            setInputs(prev => deepMerge(prev, act.patch));
+            liveInputs = deepMerge(liveInputs, act.patch);
+            setInputs(liveInputs);
             summaries.push('✓ تم تحديث المدخلات');
           } else if (act.type === 'compute') {
             if (act.results) setResults(act.results);
             summaries.push('✓ تم تشغيل الحسابات');
           } else if (act.type === 'reset') {
+            liveInputs = EMPTY_INPUTS;
             setInputs(EMPTY_INPUTS); setResults(null);
             setCurrentId(null); setCurrentName('');
             summaries.push('↺ تم تصفير المدخلات');
           } else if (act.type === 'pdf' && act.trigger) {
-            setTimeout(downloadPdf, 200);
+            downloadPdf(liveInputs);
             summaries.push('📄 يتم تحميل التقرير...');
           } else if (act.type === 'saved') {
             setCurrentId(act.id);
