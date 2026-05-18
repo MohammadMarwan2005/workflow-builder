@@ -199,7 +199,7 @@ const DEFAULT_DATA = {
 };
 
 // ── API ──────────────────────────────────────────────────────────────────────
-const API = '/api';
+const API = '/api/autoflow';
 const apiHeaders = {'Content-Type':'application/json','Accept':'application/json'};
 const apiList   = ()        => fetch(`${API}/workflows`,        {headers:apiHeaders}).then(r=>r.json());
 const apiGet    = (id)      => fetch(`${API}/workflows/${id}`,  {headers:apiHeaders}).then(r=>r.json());
@@ -640,7 +640,7 @@ function App(){
     setChatInput('');
     setChatLoading(true);
     try {
-      const res = await fetch('/api/chat', {
+      const res = await fetch('/api/autoflow/chat', {
         method:'POST',
         headers:{'Content-Type':'application/json','Accept':'application/json'},
         body: JSON.stringify({messages: history}),
@@ -670,6 +670,7 @@ function App(){
   return (
     <div id="root" style={{display:'flex',flexDirection:'column',height:'100vh'}}>
       <div className="topbar">
+        <a href="/" style={{color:'var(--text2)',textDecoration:'none',padding:'5px 9px',borderRadius:6,border:'1px solid var(--border2)',fontSize:13}} title="العودة إلى الصفحة الرئيسية">← الرئيسية</a>
         <span className="logo">Auto<span>Flow</span></span>
         <span className="logo-ver">v2.0</span>
         {currentWorkflow && <span className="wf-badge" title={currentWorkflow.name}>📁 {currentWorkflow.name}</span>}

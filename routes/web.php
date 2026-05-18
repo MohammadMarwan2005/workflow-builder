@@ -2,4 +2,6 @@
 
 use Illuminate\Support\Facades\Route;
 
-Route::view('/', 'app');
+Route::view('/',          'landing');
+Route::view('/autoflow',  'autoflow');
+Route::view('/estimator', 'estimator');
